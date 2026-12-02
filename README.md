@@ -19,7 +19,7 @@ and P8 are verified live against the running planetar-broker.
 | **P2** | identity resolution · merge · provenance | **done** |
 | **P3** | Object API — REST + WebSocket live feed | **done** |
 | **P4** | Action Type executor (Kinetic layer) | **done** |
-| **P5** | dark-vessel re-ID kinematic match rule — records a *proposed* `reacquisition` link for a vessel silent longer than `PLANETAR_DARK_GAP_MIN` (default 10 min); it does not move the vessel (2026-12-01) | **done** |
+| **P5** | dark-vessel re-ID kinematic match rule — records a *proposed* `reacquisition` link for a vessel silent longer than `PLANETAR_DARK_GAP_MIN` (default 30 min); it does not move the vessel (2026-12-01) | **done** |
 | **P6** | envelope trace index + `GET /trace/:id` lineage API | **done** |
 | **P7** | bus producer — `entity.<kind>.updated` published per mutation | **done** |
 | **P8** | newest-wins merge, cross-source-only discrepancies, bounded retention | **done** |

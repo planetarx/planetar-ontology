@@ -75,7 +75,13 @@ export interface MatcherOptions {
   minGapMinutes?: number;
 }
 
-export const DEFAULT_MIN_GAP_MINUTES = 10;
+/*
+ * 30 minutes, from the AIS recordings of 2026-10-30 to 2026-12-02 (496,487
+ * positions, 1,594 vessels): for a vessel under way, 97.9% of gaps between
+ * consecutive reports were shorter. It is a floor, not a definition of dark:
+ * Class B and moored vessels are routinely silent for longer on this feed.
+ */
+export const DEFAULT_MIN_GAP_MINUTES = 30;
 
 export class DarkVesselMatcher {
   #store: Store;

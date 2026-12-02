@@ -133,7 +133,7 @@ test("a vessel that is still reporting is not a candidate", () => {
   };
   assert.equal(new DarkVesselMatcher(store).match(det), null);
   // the same detection after the vessel has been silent past the gap does match
-  const late = { ...det, tsNs: t0 + BigInt(NS_PER_HOUR / 4) };
+  const late = { ...det, tsNs: t0 + BigInt((NS_PER_HOUR * 3) / 4) };
   assert.ok(new DarkVesselMatcher(store).match(late));
   // and the gap is configurable
   assert.ok(new DarkVesselMatcher(store, { minGapMinutes: 0.5 }).match(det));
