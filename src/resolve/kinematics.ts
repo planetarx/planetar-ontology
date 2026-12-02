@@ -5,8 +5,19 @@
  * (ARCH-planetar-ontology.md §7). A vessel goes AIS-dark; later a SAR/EO
  * detection with no MMSI appears. This dead-reckons every known vessel's track
  * forward from its last-known kinematic state and scores proximity to the
- * detection. A strong match links the detection to the vessel as a
- * re-acquisition across the AIS gap — the same generic resolver, one more tier.
+ * detection. A match is recorded as a PROPOSED re-acquisition link across the
+ * AIS gap; it never moves the vessel.
+ *
+ * Two rules, both added 2026-12-01 after the match was found to pin
+ * broadcasting vessels in place:
+ *   - only a vessel whose reports have stopped is a candidate (minGapMinutes):
+ *     a detection beside a vessel that reported a moment ago is that vessel
+ *     being seen, not a dark vessel being found;
+ *   - the match is a guess (score 0.5..0.9, below the 0.95 merge band), so it
+ *     is stored as a link for a person or a later rule to accept, and the
+ *     vessel's own fields are left alone. Writing the guess into lat/lon with
+ *     the score as its confidence outranked AIS (default confidence 0.5) and
+ *     froze the vessel's position against every later report.
  */
 
 import { uuid7, uuidToString } from "../codec/zmesg.ts";
@@ -57,13 +68,24 @@ export function distanceNm(
   return Math.sqrt(x * x + y * y) * 60;
 }
 
+export interface MatcherOptions {
+  /** Search radius round each projected position. */
+  radiusNm?: number;
+  /** A vessel is a candidate only once it has been silent this long. */
+  minGapMinutes?: number;
+}
+
+export const DEFAULT_MIN_GAP_MINUTES = 10;
+
 export class DarkVesselMatcher {
   #store: Store;
   #radiusNm: number;
+  #minGapHours: number;
 
-  constructor(store: Store, radiusNm = 1.5) {
+  constructor(store: Store, opts: MatcherOptions = {}) {
     this.#store = store;
-    this.#radiusNm = radiusNm;
+    this.#radiusNm = opts.radiusNm ?? 1.5;
+    this.#minGapHours = (opts.minGapMinutes ?? DEFAULT_MIN_GAP_MINUTES) / 60;
   }
 
   /** Score a no-identifier detection against every known vessel's projected track. */
@@ -76,6 +98,7 @@ export class DarkVesselMatcher {
 
       const elapsedHours = Number(d.tsNs - v.updatedNs) / NS_PER_HOUR;
       if (elapsedHours < 0) continue; // detection precedes the last fix
+      if (elapsedHours < this.#minGapHours) continue; // still reporting: not dark
 
       const pred = projectPosition(lat, lon, num(v.body.cog) ?? 0, num(v.body.sog) ?? 0, elapsedHours);
       const dist = distanceNm(pred.lat, pred.lon, d.lat, d.lon);
@@ -96,10 +119,12 @@ export class DarkVesselMatcher {
 }
 
 /**
- * Apply a re-acquisition: record a `reacquisition` link from the vessel to the
- * detection and advance the vessel's track to the detection's fix.
+ * Record a proposed re-acquisition: a `reacquisition` link from the vessel to
+ * the detection, carrying the evidence (score, predicted distance, gap) and
+ * the detection's own fix, so the proposal still reads after the observation
+ * row is pruned. The vessel entity is not modified.
  */
-export function applyReacquisition(
+export function proposeReacquisition(
   store: Store,
   match: ReacquisitionMatch,
   d: DetectionInput,
@@ -111,26 +136,17 @@ export function applyReacquisition(
     fromId: match.vesselId,
     toId: d.obsId,
     body: {
+      status: "proposed",
       sensor: d.sensor,
       score: round(match.score),
       predicted_distance_nm: round(match.predictedDistanceNm),
       gap_minutes: round(match.gapMinutes),
+      lat: d.lat,
+      lon: d.lon,
+      detected_ns: d.tsNs.toString(),
     },
     createdNs: d.tsNs,
   });
-
-  const v = store.getEntity(match.vesselId);
-  if (v) {
-    const prov = { obs: d.obsId, src: d.sensor, conf: match.score, ts: d.tsNs.toString() };
-    v.body.lat = d.lat;
-    v.body.lon = d.lon;
-    v.body.status = "reacquired";
-    v.provenance.lat = prov;
-    v.provenance.lon = prov;
-    v.provenance.status = prov;
-    v.updatedNs = d.tsNs;
-    store.updateEntity(v);
-  }
   return linkId;
 }
 

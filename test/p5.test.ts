@@ -12,7 +12,7 @@ import {
   projectPosition,
   distanceNm,
   DarkVesselMatcher,
-  applyReacquisition,
+  proposeReacquisition,
 } from "../src/resolve/kinematics.ts";
 import { uuid7, uuidToString } from "../src/codec/zmesg.ts";
 
@@ -79,7 +79,7 @@ test("a detection far off every projected track does not match", () => {
   store.close();
 });
 
-test("applyReacquisition links the detection and advances the vessel's track", () => {
+test("proposeReacquisition records a proposed link and leaves the vessel alone", () => {
   const { store, resolver } = setup();
   const t0 = BigInt(Date.now()) * 1_000_000n;
   const vid = resolver.resolve(
@@ -96,20 +96,75 @@ test("applyReacquisition links the detection and advances the vessel's track", (
   const matcher = new DarkVesselMatcher(store);
   const m = matcher.match(det);
   assert.ok(m);
-  applyReacquisition(store, m, det);
+  proposeReacquisition(store, m, det);
 
-  // a reacquisition link now connects the vessel to the detection observation
+  // a reacquisition link connects the vessel to the detection, as a proposal
   assert.equal(store.count("link"), 1);
   const links = store.linksFrom(vid, "reacquisition");
   assert.equal(links.length, 1);
   assert.equal(links[0].toId, obsId);
-  assert.equal((links[0].body as { sensor: string }).sensor, "src:planetar-sat@1.4.0");
+  const body = links[0].body as Record<string, unknown>;
+  assert.equal(body.status, "proposed");
+  assert.equal(body.sensor, "src:planetar-sat@1.4.0");
+  assert.equal(body.lat, proj.lat);
+  assert.equal(body.detected_ns, detTs.toString());
 
-  // the vessel's track has advanced to the detection fix and is flagged
+  // the vessel itself is untouched: position, status, provenance, update time
   const v = store.getEntity(vid);
   assert.ok(v);
-  assert.equal(v.body.status, "reacquired");
-  assert.ok(Math.abs((v.body.lat as number) - proj.lat) < 1e-9);
-  assert.equal(v.provenance.lat.src, "src:planetar-sat@1.4.0");
+  assert.equal(v.body.lat, 48.4);
+  assert.equal(v.body.status, undefined);
+  assert.equal(v.provenance.lat.src, "src:planetar-ais@2.1.0");
+  assert.equal(v.updatedNs, t0);
+  store.close();
+});
+
+test("a vessel that is still reporting is not a candidate", () => {
+  const { store, resolver } = setup();
+  const t0 = BigInt(Date.now()) * 1_000_000n;
+  resolver.resolve(
+    "planetar:Vessel",
+    { type: "planetar:Vessel", mmsi: 316001234, lat: 48.4, lon: -123.4, cog: 90, sog: 0 },
+    oid(), "src:planetar-ais", t0, null,
+  );
+  // a detection 0.3 nm away, one minute after the vessel's last report
+  const det = {
+    obsId: oid(), lat: 48.405, lon: -123.4, tsNs: t0 + BigInt(NS_PER_HOUR / 60), sensor: "x",
+  };
+  assert.equal(new DarkVesselMatcher(store).match(det), null);
+  // the same detection after the vessel has been silent past the gap does match
+  const late = { ...det, tsNs: t0 + BigInt(NS_PER_HOUR / 4) };
+  assert.ok(new DarkVesselMatcher(store).match(late));
+  // and the gap is configurable
+  assert.ok(new DarkVesselMatcher(store, { minGapMinutes: 0.5 }).match(det));
+  store.close();
+});
+
+test("after a proposal the vessel's next AIS report still moves it", () => {
+  const { store, resolver } = setup();
+  const t0 = BigInt(Date.now()) * 1_000_000n;
+  const ais = "src:planetar-ais";
+  // AIS payloads carry no confidence, so the resolver uses its default
+  const vid = resolver.resolve(
+    "planetar:Vessel", { mmsi: 316001234, lat: 48.4, lon: -123.4, cog: 90, sog: 0 },
+    oid(), ais, t0, null,
+  ).entityId;
+  const det = {
+    obsId: oid(), lat: 48.405, lon: -123.4, tsNs: t0 + BigInt(NS_PER_HOUR / 2),
+    sensor: "src:planetar-acoustic",
+  };
+  const m = new DarkVesselMatcher(store).match(det);
+  assert.ok(m);
+  proposeReacquisition(store, m, det);
+
+  resolver.resolve(
+    "planetar:Vessel", { mmsi: 316001234, lat: 48.5, lon: -123.3, cog: 90, sog: 10 },
+    oid(), ais, t0 + BigInt(NS_PER_HOUR), null,
+  );
+  const v = store.getEntity(vid);
+  assert.ok(v);
+  assert.equal(v.body.lat, 48.5);
+  assert.equal(v.body.lon, -123.3);
+  assert.equal(store.count("discrepancy"), 0);
   store.close();
 });

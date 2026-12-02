@@ -12,7 +12,7 @@ import { decodeEnvelope } from "./codec/zmesg.ts";
 import { Registry } from "./registry/registry.ts";
 import { Store } from "./store/store.ts";
 import { Resolver } from "./resolve/resolve.ts";
-import { DarkVesselMatcher, applyReacquisition } from "./resolve/kinematics.ts";
+import { DarkVesselMatcher, proposeReacquisition, DEFAULT_MIN_GAP_MINUTES } from "./resolve/kinematics.ts";
 import { ActionExecutor } from "./actions/executor.ts";
 import { createApiServer } from "./api/server.ts";
 import { EntityPublisher, SELF_SOURCE, connectProducer } from "./publish/publisher.ts";
@@ -26,12 +26,13 @@ const topics = (process.env.PLANETAR_TOPICS ?? "**").split(/\s+/).filter(Boolean
 const traceMax = Number(process.env.PLANETAR_TRACE_MAX ?? 200_000);
 const obsMax = Number(process.env.PLANETAR_OBS_MAX ?? 500_000);
 const discMax = Number(process.env.PLANETAR_DISCREPANCY_MAX ?? 100_000);
+const darkGapMin = Number(process.env.PLANETAR_DARK_GAP_MIN ?? DEFAULT_MIN_GAP_MINUTES);
 const publishEnabled = (process.env.PLANETAR_PUBLISH ?? "1") !== "0";
 
 const store = new Store(dbPath);
 const registry = Registry.load();
 const resolver = new Resolver(store, registry);
-const matcher = new DarkVesselMatcher(store);
+const matcher = new DarkVesselMatcher(store, { minGapMinutes: darkGapMin });
 const executor = new ActionExecutor(store, registry);
 
 // P7 — entity mutations go back onto the bus (entity.<kind>.updated).
@@ -63,7 +64,7 @@ api.listen(apiPort, () => console.error(`[api] listening on http://127.0.0.1:${a
 
 const stats = {
   observation: 0, action: 0, event: 0, unknown: 0, errors: 0,
-  merged: 0, created: 0, reacquired: 0, indexed: 0, published: 0,
+  merged: 0, created: 0, proposed: 0, indexed: 0, published: 0,
 };
 
 const conn = connectBroker({
@@ -147,11 +148,12 @@ const conn = connectBroker({
         };
         const m = matcher.match(det);
         if (m) {
-          entityId = m.vesselId;
-          applyReacquisition(store, m, det);
+          // A proposal only: the vessel is not changed and the observation
+          // stays unattached (entityId null) until the link is accepted.
+          proposeReacquisition(store, m, det);
           api.notifyEntity(m.vesselId);
-          publishEntity(m.vesselId, "reacquired", env.id);
-          stats.reacquired++;
+          publishEntity(m.vesselId, "reacquisition-proposed", env.id);
+          stats.proposed++;
         }
       }
     }
@@ -172,7 +174,7 @@ const conn = connectBroker({
 const ticker = setInterval(() => {
   console.error(
     `[ontology] obs=${stats.observation} (merged=${stats.merged} new=${stats.created} ` +
-      `reacquired=${stats.reacquired}) act=${stats.action} evt=${stats.event} ` +
+      `reacq-proposed=${stats.proposed}) act=${stats.action} evt=${stats.event} ` +
       `unknown=${stats.unknown} errors=${stats.errors} published=${stats.published} ` +
       `· entities=${store.count("entity")} ` +
       `observations=${store.count("observation")} links=${store.count("link")} ` +

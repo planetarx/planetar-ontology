@@ -95,7 +95,7 @@ export class EntityPublisher {
 
   /**
    * Publish one entity mutation. `action` is what happened ("created" |
-   * "merged" | "reacquired" | "action:<ActionType>"); `causationId` is the
+   * "merged" | "reacquisition-proposed" | "action:<ActionType>"); `causationId` is the
    * envelope id of the observation that triggered it ('' for API-initiated
    * actions, which have no bus-side cause). Returns the envelope id.
    */

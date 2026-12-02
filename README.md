@@ -10,7 +10,7 @@ Design doc: `~/data/vaults/docs/ARCH-planetar-ontology.md`.
 
 ## Status
 
-All eight build phases are complete — 48 tests pass (`npm test`); P1–P5, P7,
+All eight build phases are complete — 50 tests pass (`npm test`); P1–P5, P7,
 and P8 are verified live against the running planetar-broker.
 
 | Phase | Scope | State |
@@ -19,7 +19,7 @@ and P8 are verified live against the running planetar-broker.
 | **P2** | identity resolution · merge · provenance | **done** |
 | **P3** | Object API — REST + WebSocket live feed | **done** |
 | **P4** | Action Type executor (Kinetic layer) | **done** |
-| **P5** | dark-vessel re-ID kinematic match rule | **done** |
+| **P5** | dark-vessel re-ID kinematic match rule — records a *proposed* `reacquisition` link for a vessel silent longer than `PLANETAR_DARK_GAP_MIN` (default 10 min); it does not move the vessel (2026-12-01) | **done** |
 | **P6** | envelope trace index + `GET /trace/:id` lineage API | **done** |
 | **P7** | bus producer — `entity.<kind>.updated` published per mutation | **done** |
 | **P8** | newest-wins merge, cross-source-only discrepancies, bounded retention | **done** |
@@ -31,8 +31,8 @@ envelope seen on the bus — classified or not — into a bounded `envelope` tab
 (`causationId` ancestors/descendants, `correlationId` siblings, and the entity
 fields the envelope's observation set) to the planetar-ui Flow tab.
 
-P7 closes the loop: every entity mutation (create / merge / reacquisition /
-Action Type) is published back onto the bus as an `entity.<kind>.updated`
+P7 closes the loop: every entity mutation (create / merge / Action Type) and every
+proposed reacquisition is published back onto the bus as an `entity.<kind>.updated`
 envelope — `causation_id` = the observation envelope that triggered it,
 `correlation_id` = the entity id — so traces run *through* the graph and any
 consumer can react to entity changes without knowing this API exists. The
